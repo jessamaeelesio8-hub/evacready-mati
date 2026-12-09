@@ -42,8 +42,9 @@ During severe weather, flooding, landslides, or storm surges in **Mati City, Dav
 
 | Resource | Link |
 |---|---|
-| **Production App (Vercel)** | `https://your-evacready-mati.vercel.app` *(update after Vercel deployment)* |
+| **Production App (Vercel)** | https://evacready-mati.vercel.app |
 | **GitHub Repository** | https://github.com/jessamaeelesio8-hub/evacready-mati |
+| **Combined SQL Script** | [`supabase/schema.sql`](supabase/schema.sql) |
 | **Database & ERD Docs** | [`docs/DATABASE_DOCUMENTATION.md`](docs/DATABASE_DOCUMENTATION.md) |
 
 ### Demo Accounts (for Evaluation)
