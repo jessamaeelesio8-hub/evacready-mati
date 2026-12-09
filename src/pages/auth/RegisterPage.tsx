@@ -1,81 +1,177 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { AlertTriangle } from 'lucide-react'
-import { useAuth } from '../../hooks/useAuth'
-import { signUpSchema, type SignUpInput } from '../../validation/schemas'
-import { Input } from '../../components/common/FormFields'
-import { Button } from '../../components/common/Button'
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { AuthLayout } from './AuthLayout';
+import { Field, Input, Select } from '../../components/ui/FormFields';
+import { Button } from '../../components/ui/Button';
+import { signUpStandardUser } from '../../services/auth/authService';
+import { useBarangays } from '../../hooks/useBarangays';
+import { useToast } from '../../contexts/ToastContext';
 
-export default function RegisterPage() {
-  const [serverError, setServerError] = useState('')
-  const [success, setSuccess] = useState(false)
-  const { signUp } = useAuth()
-  const navigate = useNavigate()
-
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<SignUpInput>({
-    resolver: zodResolver(signUpSchema),
+const schema = z
+  .object({
+    full_name: z.string().min(2, 'Enter your full name').max(120),
+    email: z.string().email('Enter a valid email address'),
+    contact_number: z.string().max(20).optional(),
+    barangay_id: z.string().optional(),
+    password: z.string().min(8, 'Password must be at least 8 characters'),
+    confirm_password: z.string(),
+    terms: z.boolean().refine((v) => v, 'You must accept the terms and disclaimer'),
   })
+  .refine((d) => d.password === d.confirm_password, {
+    message: 'Passwords do not match',
+    path: ['confirm_password'],
+  });
 
-  const onSubmit = async (data: SignUpInput) => {
-    setServerError('')
-    const { error } = await signUp(data.email, data.password, data.full_name)
-    if (error) {
-      setServerError(error.message || 'Registration failed')
-      return
+type FormValues = z.infer<typeof schema>;
+
+export function RegisterPage() {
+  const navigate = useNavigate();
+  const { success } = useToast();
+  const barangays = useBarangays();
+  const [showPassword, setShowPassword] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [created, setCreated] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  const onSubmit = async (values: FormValues) => {
+    setServerError(null);
+    try {
+      const data = await signUpStandardUser({
+        full_name: values.full_name,
+        email: values.email,
+        password: values.password,
+        contact_number: values.contact_number || undefined,
+        barangay_id: values.barangay_id ? Number(values.barangay_id) : null,
+      });
+      if (data.session) {
+        success('Account created', 'Welcome to EvacReady Mati.');
+        navigate('/app', { replace: true });
+        return;
+      }
+      setCreated(true);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to create account.');
     }
-    setSuccess(true)
-    setTimeout(() => navigate('/login'), 3000)
-  }
+  };
 
-  if (success) {
+  if (created) {
     return (
-      <div className="min-h-screen bg-[#F5F8FA] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 max-w-md w-full text-center">
-          <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
-            <span className="text-3xl">✓</span>
+      <AuthLayout title="Account created" subtitle="Your Standard User account is ready.">
+        <div className="flex flex-col items-start gap-4">
+          <div className="flex items-start gap-2.5 rounded-[10px] border border-success/30 bg-tint-green p-3.5 text-[13px] text-[#15803d]">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Check your email if confirmation is enabled on your Supabase project, then sign in to access EvacReady
+              Mati.
+            </span>
           </div>
-          <h2 className="text-xl font-bold text-[#172B3A] mb-2">Account Created!</h2>
-          <p className="text-[#64748B] text-sm">Check your email to confirm your account. Redirecting to login...</p>
+          <Link to="/login" className="w-full">
+            <Button fullWidth size="lg">
+              Continue to Sign in
+            </Button>
+          </Link>
         </div>
-      </div>
-    )
+      </AuthLayout>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F8FA] flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-[#DC2626] flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-white" />
-            </div>
-            <div className="text-left">
-              <p className="font-bold text-[#123047] text-lg leading-tight">EvacReady Mati</p>
-              <p className="text-[#64748B] text-xs">Mati City, Davao Oriental</p>
-            </div>
-          </Link>
-          <h1 className="text-2xl font-bold text-[#172B3A]">Create Account</h1>
-          <p className="text-[#64748B] text-sm mt-1">Register as a Mati City resident</p>
+    <AuthLayout
+      title="Create an account"
+      subtitle="Register as a Standard User to report incidents, track reports, and stay updated in Mati City."
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3.5" noValidate>
+        {serverError && (
+          <div role="alert" className="flex items-start gap-2 rounded-[8px] border border-emergency/30 bg-tint-red p-3 text-[13px] text-emergency">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        <Field label="Full name" htmlFor="reg-name" error={errors.full_name?.message} required>
+          <Input id="reg-name" placeholder="Juan Dela Cruz" hasError={Boolean(errors.full_name)} {...register('full_name')} />
+        </Field>
+
+        <Field label="Email" htmlFor="reg-email" error={errors.email?.message} required>
+          <Input id="reg-email" type="email" placeholder="you@example.com" hasError={Boolean(errors.email)} {...register('email')} />
+        </Field>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Contact number" htmlFor="reg-phone" error={errors.contact_number?.message}>
+            <Input id="reg-phone" type="tel" placeholder="09XX XXX XXXX" {...register('contact_number')} />
+          </Field>
+
+          <Field label="Barangay" htmlFor="reg-barangay">
+            <Select id="reg-barangay" {...register('barangay_id')}>
+              <option value="">Select barangay</option>
+              {barangays.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-          {serverError && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">{serverError}</div>
-          )}
-          <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-            <Input label="Full Name" placeholder="Juan dela Cruz" error={errors.full_name?.message} {...register('full_name')} />
-            <Input label="Email Address" type="email" placeholder="you@example.com" error={errors.email?.message} {...register('email')} />
-            <Input label="Password" type="password" placeholder="At least 6 characters" error={errors.password?.message} {...register('password')} />
-            <Input label="Confirm Password" type="password" placeholder="Repeat password" error={errors.confirm_password?.message} {...register('confirm_password')} />
-            <Button type="submit" loading={isSubmitting} className="w-full mt-2">Create Account</Button>
-          </form>
-          <p className="text-center text-sm text-[#64748B] mt-4">
-            Already have an account? <Link to="/login" className="text-[#123047] font-medium hover:underline">Sign In</Link>
-          </p>
-        </div>
-      </div>
-    </div>
-  )
+        <Field label="Password" htmlFor="reg-password" error={errors.password?.message} required>
+          <div className="relative">
+            <Input
+              id="reg-password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="At least 8 characters"
+              className="pr-10"
+              hasError={Boolean(errors.password)}
+              {...register('password')}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </Field>
+
+        <Field label="Confirm password" htmlFor="reg-confirm" error={errors.confirm_password?.message} required>
+          <Input
+            id="reg-confirm"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Re-enter password"
+            hasError={Boolean(errors.confirm_password)}
+            {...register('confirm_password')}
+          />
+        </Field>
+
+        <label className="flex cursor-pointer items-start gap-2 text-[12px] text-muted">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-navy" {...register('terms')} />
+          <span>
+            I understand that EvacReady Mati is an information platform and does not replace official emergency services.
+          </span>
+        </label>
+        {errors.terms && <p className="text-[12px] text-emergency">{errors.terms.message}</p>}
+
+        <Button type="submit" size="lg" fullWidth loading={isSubmitting}>
+          Create Standard User account
+        </Button>
+
+        <p className="text-center text-[13px] text-muted">
+          Already have an account?{' '}
+          <Link to="/login" className="font-semibold text-navy hover:underline">
+            Sign in
+          </Link>
+        </p>
+      </form>
+    </AuthLayout>
+  );
 }

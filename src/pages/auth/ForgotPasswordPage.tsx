@@ -1,55 +1,71 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { AlertTriangle } from 'lucide-react'
-import { authService } from '../../services/authService'
-import { Input } from '../../components/common/FormFields'
-import { Button } from '../../components/common/Button'
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AuthLayout } from './AuthLayout';
+import { Field, Input } from '../../components/ui/FormFields';
+import { Button } from '../../components/ui/Button';
+import { requestPasswordReset } from '../../services/auth/authService';
 
-export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [sent, setSent] = useState(false)
-  const [error, setError] = useState('')
+const schema = z.object({ email: z.string().email('Enter a valid email address') });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError('')
-    const { error } = await authService.resetPassword(email)
-    setLoading(false)
-    if (error) { setError(error.message); return }
-    setSent(true)
-  }
+export function ForgotPasswordPage() {
+  const [sent, setSent] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
+
+  const onSubmit = async (values: z.infer<typeof schema>) => {
+    setServerError(null);
+    try {
+      await requestPasswordReset(values.email);
+      setSent(true);
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to send reset email.');
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#F5F8FA] flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-[#DC2626] flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-[#123047] text-lg">EvacReady Mati</span>
+    <AuthLayout
+      title="Forgot password"
+      subtitle="Enter your email address and we will send a link to reset your password."
+    >
+      {sent ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-2.5 rounded-[10px] border border-success/30 bg-tint-green p-3.5 text-[13px] text-[#15803d]">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>Password reset instructions have been sent if an account matches that email.</span>
+          </div>
+          <Link to="/login">
+            <Button variant="secondary" fullWidth>
+              Return to Sign in
+            </Button>
           </Link>
-          <h1 className="text-2xl font-bold text-[#172B3A]">Reset Password</h1>
         </div>
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-          {sent ? (
-            <div className="text-center py-4">
-              <p className="text-green-700 font-medium">Password reset email sent!</p>
-              <p className="text-[#64748B] text-sm mt-2">Check your inbox and follow the instructions.</p>
-              <Link to="/login" className="mt-4 inline-block text-[#123047] text-sm hover:underline">Back to Login</Link>
+      ) : (
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
+          {serverError && (
+            <div role="alert" className="flex items-start gap-2 rounded-[8px] border border-emergency/30 bg-tint-red p-3 text-[13px] text-emergency">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{serverError}</span>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              {error && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">{error}</div>}
-              <Input label="Email Address" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required />
-              <Button type="submit" loading={loading} className="w-full">Send Reset Link</Button>
-              <Link to="/login" className="text-center text-sm text-[#64748B] hover:underline">Back to Login</Link>
-            </form>
           )}
-        </div>
-      </div>
-    </div>
-  )
+          <Field label="Email" htmlFor="fp-email" error={errors.email?.message} required>
+            <Input id="fp-email" type="email" placeholder="you@example.com" hasError={Boolean(errors.email)} {...register('email')} />
+          </Field>
+          <Button type="submit" size="lg" fullWidth loading={isSubmitting}>
+            Send reset link
+          </Button>
+          <Link to="/login" className="text-center text-[13px] font-semibold text-navy hover:underline">
+            Back to Sign in
+          </Link>
+        </form>
+      )}
+    </AuthLayout>
+  );
 }

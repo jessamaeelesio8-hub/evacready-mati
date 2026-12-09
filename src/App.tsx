@@ -1,85 +1,89 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { AuthProvider } from './hooks/useAuth'
-import { ProtectedRoute, PublicOnlyRoute } from './routes/ProtectedRoute'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './contexts/AuthContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { OnlineProvider } from './contexts/OnlineContext';
+import { ProtectedRoute } from './routes/ProtectedRoute';
 
-// Public
-import LandingPage from './pages/public/LandingPage'
-import MapPage from './pages/public/MapPage'
+import { LandingPage } from './pages/public/LandingPage';
+import { PublicMapPage } from './pages/public/PublicMapPage';
+import { LoginPage } from './pages/auth/LoginPage';
+import { RegisterPage } from './pages/auth/RegisterPage';
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 
-// Auth
-import LoginPage from './pages/auth/LoginPage'
-import RegisterPage from './pages/auth/RegisterPage'
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { AdminMapPage } from './pages/admin/AdminMapPage';
+import { EvacuationCentersPage } from './pages/admin/EvacuationCentersPage';
+import { FoodWaterPage } from './pages/admin/FoodWaterPage';
+import { AffectedAreasPage } from './pages/admin/AffectedAreasPage';
+import { DisasterEventsPage } from './pages/admin/DisasterEventsPage';
+import { ReliefResourcesPage } from './pages/admin/ReliefResourcesPage';
+import { CommunityReportsPage } from './pages/admin/CommunityReportsPage';
+import { AnnouncementsPage } from './pages/admin/AnnouncementsPage';
+import { ActivityLogsPage } from './pages/admin/ActivityLogsPage';
 
-// Admin
-import AdminDashboard from './pages/admin/AdminDashboard'
-import AdminMapPage from './pages/admin/AdminMapPage'
-import CentersPage from './pages/admin/CentersPage'
-import StoresPage from './pages/admin/StoresPage'
-import EventsPage from './pages/admin/EventsPage'
-import AffectedAreasPage from './pages/admin/AffectedAreasPage'
-import InventoryPage from './pages/admin/InventoryPage'
-import ReportsPage from './pages/admin/ReportsPage'
-import AnnouncementsPage from './pages/admin/AnnouncementsPage'
-import BarangaysPage from './pages/admin/BarangaysPage'
-import UsersPage from './pages/admin/UsersPage'
-import ActivityLogsPage from './pages/admin/ActivityLogsPage'
-import AdminSettingsPage from './pages/admin/AdminSettingsPage'
+import { UserHomePage } from './pages/user/UserHomePage';
+import { UserMapPage } from './pages/user/UserMapPage';
+import { UserEvacuationCentersPage } from './pages/user/UserEvacuationCentersPage';
+import { UserFoodWaterPage } from './pages/user/UserFoodWaterPage';
+import { UserAffectedAreasPage } from './pages/user/UserAffectedAreasPage';
+import { ReportIncidentPage } from './pages/user/ReportIncidentPage';
+import { MyReportsPage } from './pages/user/MyReportsPage';
+import { UserAnnouncementsPage } from './pages/user/UserAnnouncementsPage';
 
-// User
-import UserDashboard from './pages/user/UserDashboard'
-import UserMapPage from './pages/user/UserMapPage'
-import MyReportsPage from './pages/user/MyReportsPage'
-import AnnouncementsUserPage from './pages/user/AnnouncementsUserPage'
-import ProfilePage from './pages/user/ProfilePage'
+import { ProfilePage } from './pages/shared/ProfilePage';
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <OnlineProvider>
       <AuthProvider>
-        <Routes>
-          {/* Public */}
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/map" element={<MapPage />} />
+        <ToastProvider>
+          <BrowserRouter>
+            <Routes>
+              {/* Public routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/map" element={<PublicMapPage />} />
 
-          {/* Auth — redirect if already logged in */}
-          <Route element={<PublicOnlyRoute />}>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          </Route>
+              {/* Authentication */}
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-          {/* Admin — requires admin role */}
-          <Route element={<ProtectedRoute requireAdmin />}>
-            <Route path="/admin" element={<AdminDashboard />} />
-            <Route path="/admin/map" element={<AdminMapPage />} />
-            <Route path="/admin/centers" element={<CentersPage />} />
-            <Route path="/admin/stores" element={<StoresPage />} />
-            <Route path="/admin/events" element={<EventsPage />} />
-            <Route path="/admin/affected-areas" element={<AffectedAreasPage />} />
-            <Route path="/admin/inventory" element={<InventoryPage />} />
-            <Route path="/admin/supplies" element={<InventoryPage />} />
-            <Route path="/admin/reports" element={<ReportsPage />} />
-            <Route path="/admin/announcements" element={<AnnouncementsPage />} />
-            <Route path="/admin/barangays" element={<BarangaysPage />} />
-            <Route path="/admin/users" element={<UsersPage />} />
-            <Route path="/admin/logs" element={<ActivityLogsPage />} />
-            <Route path="/admin/settings" element={<AdminSettingsPage />} />
-          </Route>
+              {/* Admin application */}
+              <Route path="/admin" element={<ProtectedRoute requiredRole="admin" />}>
+                <Route index element={<AdminDashboardPage />} />
+                <Route path="map" element={<AdminMapPage />} />
+                <Route path="evacuation-centers" element={<EvacuationCentersPage />} />
+                <Route path="food-water" element={<FoodWaterPage />} />
+                <Route path="affected-areas" element={<AffectedAreasPage />} />
+                <Route path="disaster-events" element={<DisasterEventsPage />} />
+                <Route path="relief-resources" element={<ReliefResourcesPage />} />
+                <Route path="community-reports" element={<CommunityReportsPage />} />
+                <Route path="announcements" element={<AnnouncementsPage />} />
+                <Route path="activity-logs" element={<ActivityLogsPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
 
-          {/* Standard User — requires login */}
-          <Route element={<ProtectedRoute />}>
-            <Route path="/dashboard" element={<UserDashboard />} />
-            <Route path="/map/view" element={<UserMapPage />} />
-            <Route path="/my-reports" element={<MyReportsPage />} />
-            <Route path="/announcements" element={<AnnouncementsUserPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-          </Route>
+              {/* Standard User application */}
+              <Route path="/app" element={<ProtectedRoute requiredRole="standard_user" />}>
+                <Route index element={<UserHomePage />} />
+                <Route path="map" element={<UserMapPage />} />
+                <Route path="evacuation-centers" element={<UserEvacuationCentersPage />} />
+                <Route path="food-water" element={<UserFoodWaterPage />} />
+                <Route path="affected-areas" element={<UserAffectedAreasPage />} />
+                <Route path="report-incident" element={<ReportIncidentPage />} />
+                <Route path="my-reports" element={<MyReportsPage />} />
+                <Route path="announcements" element={<UserAnnouncementsPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
 
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+              {/* Fallback */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </ToastProvider>
       </AuthProvider>
-    </BrowserRouter>
-  )
+    </OnlineProvider>
+  );
 }
