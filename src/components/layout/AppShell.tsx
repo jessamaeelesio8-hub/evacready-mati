@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
-import { Search, Bell, User, LogOut, Menu, X } from 'lucide-react';
+import { Search, Bell, User, LogOut, Menu, X, Building2, ShoppingCart, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useMapData } from '../../hooks/useMapData';
 import { BrandLogo, SetupNotice } from '../common/Common';
 import { ADMIN_NAV, USER_NAV, getBottomNav } from '../navigation/navConfig';
 import type { Role } from '../../types/models';
@@ -12,6 +13,41 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLFormElement>(null);
+  const { centers, stores, areas } = useMapData(false);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
+
+  const searchResults = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase();
+    if (!q) return [];
+    const matches: { id: string; label: string; sub: string; kind: 'center' | 'store' | 'area' }[] = [];
+    for (const c of centers) {
+      if (`${c.name} ${c.address} ${c.barangay?.name ?? ''}`.toLowerCase().includes(q)) {
+        matches.push({ id: `c-${c.id}`, label: c.name, sub: `Evacuation Center · ${c.barangay?.name ?? 'Mati City'}`, kind: 'center' });
+      }
+    }
+    for (const s of stores) {
+      if (`${s.name} ${s.address} ${s.barangay?.name ?? ''}`.toLowerCase().includes(q)) {
+        matches.push({ id: `s-${s.id}`, label: s.name, sub: `Food & Water · ${s.barangay?.name ?? 'Mati City'}`, kind: 'store' });
+      }
+    }
+    for (const a of areas) {
+      if (`${a.name} ${a.hazard_type} ${a.barangay?.name ?? ''}`.toLowerCase().includes(q)) {
+        matches.push({ id: `a-${a.id}`, label: a.name, sub: `Affected Area · ${a.barangay?.name ?? 'Mati City'}`, kind: 'area' });
+      }
+    }
+    return matches.slice(0, 8);
+  }, [globalQuery, centers, stores, areas]);
 
   const items = role === 'admin' ? ADMIN_NAV : USER_NAV;
   const bottomItems = getBottomNav(role);
@@ -29,7 +65,14 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
     e.preventDefault();
     const q = globalQuery.trim();
     if (!q) return;
+    setSearchOpen(false);
     navigate(`${mapPath}?q=${encodeURIComponent(q)}`);
+  };
+
+  const selectSearchResult = (label: string) => {
+    setGlobalQuery(label);
+    setSearchOpen(false);
+    navigate(`${mapPath}?q=${encodeURIComponent(label)}`);
   };
 
   return (
@@ -160,15 +203,50 @@ export function AppShell({ role, children }: { role: Role; children: ReactNode }
           </div>
 
           {/* Tablet & Desktop global search */}
-          <form onSubmit={handleGlobalSearch} className="hidden md:flex items-center w-full max-w-[340px] relative">
+          <form ref={searchBoxRef} onSubmit={handleGlobalSearch} className="hidden md:flex items-center w-full max-w-[360px] relative">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted" />
             <input
               type="search"
               value={globalQuery}
-              onChange={(e) => setGlobalQuery(e.target.value)}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setGlobalQuery(e.target.value);
+                setSearchOpen(true);
+              }}
               placeholder="Search centers, resources or areas…"
               className="w-full rounded-[8px] border border-line bg-surface py-2 pl-9 pr-3 text-[12px] text-ink placeholder:text-muted focus:border-deep-blue focus:outline-none"
             />
+            {searchOpen && globalQuery.trim().length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-[10px] border border-line bg-surface shadow-[var(--shadow-pop)]">
+                {searchResults.length === 0 ? (
+                  <p className="px-3.5 py-3 text-[12px] text-muted">No matching centers, stores, or affected areas.</p>
+                ) : (
+                  <ul className="max-h-72 divide-y divide-line overflow-y-auto">
+                    {searchResults.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => selectSearchResult(item.label)}
+                          className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left hover:bg-bg cursor-pointer"
+                        >
+                          {item.kind === 'center' ? (
+                            <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                          ) : item.kind === 'store' ? (
+                            <ShoppingCart className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                          ) : (
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-emergency" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold text-ink">{item.label}</p>
+                            <p className="truncate text-[11px] text-muted">{item.sub}</p>
+                          </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </form>
 
           {/* Right tools */}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, List, Map as MapIcon, X, ArrowRight, Phone, MapPin } from 'lucide-react';
 import { DisasterMap, type SelectedMapEntity } from './DisasterMap';
@@ -28,7 +28,12 @@ export function MapWorkspace({
   mode: 'public' | 'admin' | 'user';
 }) {
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const urlQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
+
+  useEffect(() => {
+    setQuery(urlQuery);
+  }, [urlQuery]);
   const [barangayFilter, setBarangayFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [view, setView] = useState<'map' | 'list'>('map');
