@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured, friendlyError } from '../supabase/client';
 import type {
   ActivityLog,
@@ -10,8 +11,10 @@ import type {
   DisasterEvent,
   EvacuationCenter,
   InventoryTransaction,
+  Profile,
   ReportStatus,
   ReportStatusHistory,
+  Role,
   Store,
   SupplyItem,
 } from '../../types/models';
@@ -519,9 +522,93 @@ export async function getActivityLogs(): Promise<ActivityLog[]> {
   if (!isSupabaseConfigured) return [];
   const { data, error } = await supabase
     .from('activity_logs')
-    .select('*, actor:profiles!activity_logs_actor_id_fkey(full_name, email)')
+    .select('*, actor:profiles!activity_logs_actor_id_fkey(full_name, email, role)')
     .order('created_at', { ascending: false })
-    .limit(150);
+    .limit(200);
   if (error) throw new Error(friendlyError(error));
   return (data ?? []) as ActivityLog[];
+}
+
+export async function getMyActivityLogs(userId: string): Promise<ActivityLog[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('activity_logs')
+    .select('*')
+    .eq('actor_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw new Error(friendlyError(error));
+  return (data ?? []) as ActivityLog[];
+}
+
+// ---------------------------------------------------------------------------
+// User Management (Admin only)
+// ---------------------------------------------------------------------------
+export async function getUsers(): Promise<Profile[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*, barangay:barangays(id, name)')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(friendlyError(error));
+  return (data ?? []) as Profile[];
+}
+
+/**
+ * Creates a new user via a secondary non-persisting Supabase client so the
+ * currently signed-in Admin session is never replaced.
+ */
+export async function adminCreateUser(input: {
+  full_name: string;
+  email: string;
+  password: string;
+  role: Role;
+  contact_number?: string | null;
+  barangay_id?: number | null;
+}) {
+  if (!isSupabaseConfigured) throw new Error(friendlyError(null));
+  const url = import.meta.env.VITE_SUPABASE_URL as string;
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+  const tempClient = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
+  const { data, error } = await tempClient.auth.signUp({
+    email: input.email.trim(),
+    password: input.password,
+    options: {
+      data: {
+        full_name: input.full_name.trim(),
+        contact_number: input.contact_number?.trim() || null,
+        barangay_id: input.barangay_id ?? null,
+      },
+    },
+  });
+  if (error) throw new Error(friendlyError(error));
+
+  const newUserId = data.user?.id;
+  if (newUserId && input.role === 'admin') {
+    const { error: updErr } = await supabase
+      .from('profiles')
+      .update({ role: 'admin' })
+      .eq('id', newUserId);
+    if (updErr) throw new Error(friendlyError(updErr));
+  }
+  return data.user;
+}
+
+export async function adminSetUserBlock(userId: string, is_blocked: boolean, blocked_reason?: string | null) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ is_blocked, blocked_reason: is_blocked ? blocked_reason?.trim() || null : null })
+    .eq('id', userId)
+    .select('*, barangay:barangays(id, name)')
+    .single();
+  if (error) throw new Error(friendlyError(error));
+  return data as Profile;
+}
+
+export async function adminDeleteUser(userId: string) {
+  const { error } = await supabase.rpc('admin_delete_user', { target_user_id: userId });
+  if (error) throw new Error(friendlyError(error));
 }

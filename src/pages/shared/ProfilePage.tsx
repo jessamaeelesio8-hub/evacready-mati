@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,6 +12,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBarangays } from '../../hooks/useBarangays';
 import { useToast } from '../../contexts/ToastContext';
 import { updateOwnProfile, updatePassword } from '../../services/auth/authService';
+import { getMyActivityLogs } from '../../services/supabase/dataService';
+import type { ActivityLog } from '../../types/models';
+import { formatDateTime } from '../../utils/format';
 
 const profileSchema = z.object({
   full_name: z.string().min(2, 'Enter your full name').max(120),
@@ -34,6 +37,14 @@ export function ProfilePage() {
   const barangays = useBarangays();
   const { success, error: toastError } = useToast();
   const navigate = useNavigate();
+  const [myLogs, setMyLogs] = useState<ActivityLog[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    getMyActivityLogs(user.id)
+      .then(setMyLogs)
+      .catch(() => {});
+  }, [user]);
 
   const profileForm = useForm<z.infer<typeof profileSchema>>({
     resolver: zodResolver(profileSchema),
@@ -149,6 +160,25 @@ export function ProfilePage() {
             </div>
           </form>
         </div>
+      </div>
+      <div className="card p-5 shadow-[var(--shadow-card)]">
+        <h2 className="text-card-title text-ink">My recent activity</h2>
+        <p className="mt-0.5 text-[12px] text-muted">Actions you have performed on EvacReady Mati.</p>
+        {myLogs.length === 0 ? (
+          <p className="mt-3 text-[13px] text-muted">No recent activity recorded yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-line">
+            {myLogs.slice(0, 15).map((l) => (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]">
+                <div className="min-w-0">
+                  <span className="font-semibold text-ink">{l.action}</span>
+                  {l.record_label && <span className="text-muted"> · {l.record_label}</span>}
+                </div>
+                <span className="text-[11px] text-muted">{formatDateTime(l.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

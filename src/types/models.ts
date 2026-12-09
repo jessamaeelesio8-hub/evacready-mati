@@ -14,8 +14,11 @@ export interface Profile {
   contact_number: string | null;
   barangay_id: number | null;
   role: Role;
+  is_blocked?: boolean;
+  blocked_reason?: string | null;
   created_at: string;
   updated_at: string;
+  barangay?: Barangay | null;
 }
 
 export type CenterStatus = 'available' | 'nearly_full' | 'full' | 'temporarily_closed';
@@ -236,7 +239,7 @@ export interface ActivityLog {
   record_id: string | null;
   record_label: string | null;
   created_at: string;
-  actor?: { full_name: string; email: string } | null;
+  actor?: { full_name: string; email: string; role?: Role } | null;
 }
 
 export interface DashboardSummary {

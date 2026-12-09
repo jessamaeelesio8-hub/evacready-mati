@@ -11,6 +11,7 @@ import {
   Bell,
   Clock,
   User,
+  Users,
   ClipboardList,
 } from 'lucide-react';
 import type { Role } from '../../types/models';
@@ -32,6 +33,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/relief-resources', label: 'Relief Resources', icon: <Package className="h-[17px] w-[17px]" /> },
   { to: '/admin/community-reports', label: 'Community Reports', icon: <FileText className="h-[17px] w-[17px]" /> },
   { to: '/admin/announcements', label: 'Announcements', icon: <Bell className="h-[17px] w-[17px]" /> },
+  { to: '/admin/users', label: 'User Management', icon: <Users className="h-[17px] w-[17px]" /> },
   { to: '/admin/activity-logs', label: 'Activity Logs', icon: <Clock className="h-[17px] w-[17px]" /> },
   { to: '/admin/profile', label: 'My Profile', icon: <User className="h-[17px] w-[17px]" /> },
 ];

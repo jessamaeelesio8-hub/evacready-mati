@@ -25,6 +25,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadProfile = useCallback(async (userId: string) => {
     try {
       const p = await fetchProfile(userId);
+      if (p?.is_blocked) {
+        await authSignOut();
+        setSession(null);
+        setProfile(null);
+        return;
+      }
       setProfile(p);
     } catch {
       setProfile(null);

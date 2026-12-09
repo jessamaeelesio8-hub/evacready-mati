@@ -20,6 +20,7 @@ import { DisasterEventsPage } from './pages/admin/DisasterEventsPage';
 import { ReliefResourcesPage } from './pages/admin/ReliefResourcesPage';
 import { CommunityReportsPage } from './pages/admin/CommunityReportsPage';
 import { AnnouncementsPage } from './pages/admin/AnnouncementsPage';
+import { UsersPage } from './pages/admin/UsersPage';
 import { ActivityLogsPage } from './pages/admin/ActivityLogsPage';
 
 import { UserHomePage } from './pages/user/UserHomePage';
@@ -61,6 +62,7 @@ export default function App() {
                 <Route path="relief-resources" element={<ReliefResourcesPage />} />
                 <Route path="community-reports" element={<CommunityReportsPage />} />
                 <Route path="announcements" element={<AnnouncementsPage />} />
+                <Route path="users" element={<UsersPage />} />
                 <Route path="activity-logs" element={<ActivityLogsPage />} />
                 <Route path="profile" element={<ProfilePage />} />
               </Route>

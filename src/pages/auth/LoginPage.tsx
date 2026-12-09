@@ -7,7 +7,7 @@ import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
 import { Field, Input } from '../../components/ui/FormFields';
 import { Button } from '../../components/ui/Button';
-import { signIn, fetchProfile } from '../../services/auth/authService';
+import { signIn, signOut, fetchProfile } from '../../services/auth/authService';
 import { useToast } from '../../contexts/ToastContext';
 
 const schema = z.object({
@@ -36,6 +36,15 @@ export function LoginPage() {
       const data = await signIn(values.email, values.password);
       const userId = data.user?.id;
       const profile = userId ? await fetchProfile(userId) : null;
+      if (profile?.is_blocked) {
+        await signOut();
+        setServerError(
+          profile.blocked_reason
+            ? `Your account has been blocked: ${profile.blocked_reason}`
+            : 'Your account has been blocked by an administrator.',
+        );
+        return;
+      }
       success('Signed in', `Welcome back${profile?.full_name ? `, ${profile.full_name}` : ''}.`);
       const from = (location.state as { from?: string } | null)?.from;
       if (profile?.role === 'admin') {
