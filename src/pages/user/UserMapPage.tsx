@@ -1,18 +1,15 @@
-import { UserLayout } from '../../components/layout/UserLayout'
-import MapPage from '../public/MapPage'
+import { PageHeader } from '../../components/common/Common';
+import { MapWorkspace } from '../../components/maps/MapWorkspace';
 
-export default function UserMapPage() {
+export function UserMapPage() {
   return (
-    <UserLayout>
-      <div className="space-y-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#172B3A]">Disaster Map</h1>
-          <p className="text-[#64748B] text-sm">Interactive map of Mati City — evacuation centers, hazards, food & water</p>
-        </div>
-        <div style={{ height: 'calc(100vh - 200px)' }}>
-          <MapPage />
-        </div>
-      </div>
-    </UserLayout>
-  )
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        eyebrow="MATI CITY / COMMUNITY PREPAREDNESS"
+        title="Disaster Map"
+        subtitle="Explore evacuation centers, food and water locations, and reported affected areas in Mati City."
+      />
+      <MapWorkspace mode="user" />
+    </div>
+  );
 }

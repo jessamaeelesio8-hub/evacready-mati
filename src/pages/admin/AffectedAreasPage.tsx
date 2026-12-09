@@ -1,198 +1,451 @@
-import { useState } from 'react'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { AdminLayout } from '../../components/layout/AdminLayout'
-import { useData } from '../../hooks/useData'
-import { affectedAreaService, eventService, barangayService } from '../../services/dataService'
-import { affectedAreaSchema, type AffectedAreaInput } from '../../validation/schemas'
-import { Modal, ConfirmDialog } from '../../components/common/Modal'
-import { Input, Select, Textarea } from '../../components/common/FormFields'
-import { Button } from '../../components/common/Button'
-import { StatusBadge } from '../../components/common/Badge'
-import { SectionLoader } from '../../components/common/Loader'
-import { ErrorState, EmptyState } from '../../components/common/States'
-import { SEVERITY_COLORS, VERIFICATION_COLORS, formatDateTime, formatLabel } from '../../utils/constants'
-import type { AffectedArea } from '../../types'
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
+import { PageHeader, OfflineBanner } from '../../components/common/Common';
+import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Badge';
+import { Field, Input, Select, Textarea } from '../../components/ui/FormFields';
+import { Modal, ConfirmDialog } from '../../components/ui/Modal';
+import { EmptyState, ErrorState, Pagination, Skeleton } from '../../components/ui/Feedback';
+import { LocationPickerMap } from '../../components/maps/LocationPickerMap';
+import { useBarangays } from '../../hooks/useBarangays';
+import { useToast } from '../../contexts/ToastContext';
+import {
+  createAffectedArea,
+  deleteAffectedArea,
+  getAffectedAreas,
+  getDisasterEvents,
+  updateAffectedArea,
+} from '../../services/supabase/dataService';
+import type { AffectedArea, DisasterEvent } from '../../types/models';
+import { HAZARD_TYPES, MATI_CENTER, SEVERITY, VERIFICATION, labelOf, optionOf } from '../../utils/constants';
+import { formatDate, toDateInput } from '../../utils/format';
 
-const HAZARD_OPTIONS = [
-  { value: 'flooding', label: 'Flooding' },
-  { value: 'landslide', label: 'Landslide' },
-  { value: 'road_damage', label: 'Road Damage' },
-  { value: 'fallen_trees', label: 'Fallen Trees' },
-  { value: 'storm_damage', label: 'Storm Damage' },
-  { value: 'other', label: 'Other' },
-]
+const schema = z.object({
+  name: z.string().min(3, 'Enter area name'),
+  barangay_id: z.coerce.number().int().positive(),
+  event_id: z.string().optional(),
+  hazard_type: z.enum(['flooding', 'landslide', 'road_damage', 'strong_winds', 'storm_surge', 'other']),
+  severity: z.enum(['high', 'moderate', 'low']),
+  description: z.string().optional(),
+  date_reported: z.string().min(1, 'Select date'),
+  verification_status: z.enum(['verified', 'unverified']),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+  is_sample: z.boolean().optional(),
+});
 
-const SEVERITY_OPTIONS = [
-  { value: 'low', label: 'Low' },
-  { value: 'moderate', label: 'Moderate' },
-  { value: 'high', label: 'High' },
-  { value: 'critical', label: 'Critical' },
-]
+type FormValues = z.infer<typeof schema>;
+const PAGE_SIZE = 10;
 
-const VERIFICATION_OPTIONS = [
-  { value: 'reported', label: 'Reported' },
-  { value: 'verified', label: 'Verified' },
-  { value: 'resolved', label: 'Resolved' },
-  { value: 'rejected', label: 'Rejected' },
-]
+export function AffectedAreasPage() {
+  const barangays = useBarangays();
+  const { success, error: toastError } = useToast();
+  const [rows, setRows] = useState<AffectedArea[]>([]);
+  const [events, setEvents] = useState<DisasterEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [isStale, setIsStale] = useState(false);
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
 
-function AreaForm({ area, events, barangays, onSave, onClose }: {
-  area?: AffectedArea | null
-  events: any[]
-  barangays: any[]
-  onSave: () => void
-  onClose: () => void
-}) {
-  const [serverError, setServerError] = useState('')
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<AffectedAreaInput>({
-    resolver: zodResolver(affectedAreaSchema) as any,
-    defaultValues: area ? {
-      event_id: area.event_id,
-      barangay_id: area.barangay_id,
-      name: area.name,
-      hazard_type: area.hazard_type,
-      severity: area.severity,
-      description: area.description || '',
-      latitude: area.latitude,
-      longitude: area.longitude,
-      verification_status: area.verification_status,
-    } : { verification_status: 'reported', severity: 'moderate' },
-  })
+  const [search, setSearch] = useState('');
+  const [hazardFilter, setHazardFilter] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('');
+  const [page, setPage] = useState(1);
 
-  const onSubmit = async (data: AffectedAreaInput) => {
-    setServerError('')
-    const payload = { ...data, reported_at: area?.reported_at || new Date().toISOString() }
-    const { error } = area
-      ? await affectedAreaService.update(area.id, payload)
-      : await affectedAreaService.create(payload as any)
-    if (error) { setServerError(error.message); return }
-    onSave()
-  }
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<AffectedArea | null>(null);
+  const [deleting, setDeleting] = useState<AffectedArea | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  const lat = watch('latitude');
+  const lng = watch('longitude');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const [aRes, eRes] = await Promise.all([getAffectedAreas(), getDisasterEvents()]);
+      setRows(aRes.data);
+      setIsStale(aRes.isStale);
+      setCachedAt(aRes.cachedAt);
+      setEvents(eRes.data);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load affected areas.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (hazardFilter && r.hazard_type !== hazardFilter) return false;
+      if (severityFilter && r.severity !== severityFilter) return false;
+      if (q && !`${r.name} ${r.description ?? ''} ${r.barangay?.name ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rows, search, hazardFilter, severityFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const openCreate = () => {
+    setEditing(null);
+    reset({
+      name: '',
+      barangay_id: barangays[0]?.id ?? 1,
+      event_id: '',
+      hazard_type: 'flooding',
+      severity: 'moderate',
+      description: '',
+      date_reported: new Date().toISOString().slice(0, 10),
+      verification_status: 'unverified',
+      latitude: MATI_CENTER[0],
+      longitude: MATI_CENTER[1],
+      is_sample: false,
+    });
+    setFormOpen(true);
+  };
+
+  const openEdit = (a: AffectedArea) => {
+    setEditing(a);
+    reset({
+      name: a.name,
+      barangay_id: a.barangay_id,
+      event_id: a.event_id ?? '',
+      hazard_type: a.hazard_type,
+      severity: a.severity,
+      description: a.description ?? '',
+      date_reported: toDateInput(a.date_reported),
+      verification_status: a.verification_status,
+      latitude: a.latitude,
+      longitude: a.longitude,
+      is_sample: a.is_sample,
+    });
+    setFormOpen(true);
+  };
+
+  const onSubmit = async (values: FormValues) => {
+    try {
+      const payload = {
+        name: values.name,
+        barangay_id: values.barangay_id,
+        event_id: values.event_id || null,
+        hazard_type: values.hazard_type,
+        severity: values.severity,
+        description: values.description?.trim() || null,
+        date_reported: values.date_reported,
+        verification_status: values.verification_status,
+        latitude: values.latitude,
+        longitude: values.longitude,
+        boundary: editing?.boundary ?? null,
+        image_paths: editing?.image_paths ?? [],
+        is_sample: Boolean(values.is_sample),
+      };
+      if (editing) {
+        await updateAffectedArea(editing.id, payload);
+        success('Affected area updated', `${values.name} has been saved.`);
+      } else {
+        await createAffectedArea(payload);
+        success('Affected area added', `${values.name} is now mapped.`);
+      }
+      setFormOpen(false);
+      await load();
+    } catch (e) {
+      toastError('Save failed', e instanceof Error ? e.message : 'Unable to save affected area.');
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await deleteAffectedArea(deleting.id);
+      success('Affected area deleted', `${deleting.name} has been removed.`);
+      setDeleting(null);
+      await load();
+    } catch (e) {
+      toastError('Delete failed', e instanceof Error ? e.message : 'Unable to delete affected area.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit as any)} className="space-y-4">
-      {serverError && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">{serverError}</div>}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Select label="Disaster Event *" options={events.map(e => ({ value: e.id, label: e.name }))} placeholder="Select event" error={errors.event_id?.message} {...register('event_id')} />
-        <Select label="Barangay *" options={barangays.map(b => ({ value: b.id, label: b.name }))} placeholder="Select barangay" error={errors.barangay_id?.message} {...register('barangay_id')} />
-        <Input label="Area Name *" error={errors.name?.message} {...register('name')} className="md:col-span-2" />
-        <Select label="Hazard Type *" options={HAZARD_OPTIONS} error={errors.hazard_type?.message} {...register('hazard_type')} />
-        <Select label="Severity *" options={SEVERITY_OPTIONS} error={errors.severity?.message} {...register('severity')} />
-        <Input label="Latitude *" type="number" step="any" error={errors.latitude?.message} {...register('latitude')} />
-        <Input label="Longitude *" type="number" step="any" error={errors.longitude?.message} {...register('longitude')} />
-        <Select label="Verification Status *" options={VERIFICATION_OPTIONS} error={errors.verification_status?.message} {...register('verification_status')} />
-      </div>
-      <Textarea label="Description" {...register('description')} />
-      <div className="flex gap-3 justify-end pt-2">
-        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button type="submit" loading={isSubmitting}>{area ? 'Update' : 'Create'} Area</Button>
-      </div>
-    </form>
-  )
-}
+    <div className="flex flex-col gap-4">
+      <OfflineBanner isStale={isStale} cachedAt={cachedAt} />
 
-export default function AffectedAreasPage() {
-  const [filterEvent, setFilterEvent] = useState('')
-  const [filterHazard, setFilterHazard] = useState('')
-  const [filterStatus, setFilterStatus] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [editing, setEditing] = useState<AffectedArea | null>(null)
-  const [deleting, setDeleting] = useState<AffectedArea | null>(null)
-  const [deleteLoading, setDeleteLoading] = useState(false)
+      <PageHeader
+        eyebrow="RESPONSE OPERATIONS / MATI CITY"
+        title="Affected Areas"
+        subtitle="Track flooding, landslides, road damage, storm surge, and other hazard zones."
+        actions={
+          <Button onClick={openCreate} leftIcon={<Plus className="h-4 w-4" />}>
+            Add Area
+          </Button>
+        }
+      />
 
-  const { data: areas, loading, error, refetch } = useData(
-    () => affectedAreaService.getAll({
-      event_id: filterEvent || undefined,
-      hazard_type: filterHazard || undefined,
-      verification_status: filterStatus || undefined,
-    }),
-    [filterEvent, filterHazard, filterStatus]
-  )
-  const { data: events } = useData(() => eventService.getAll())
-  const { data: barangays } = useData(() => barangayService.getAll())
-
-  const handleDelete = async () => {
-    if (!deleting) return
-    setDeleteLoading(true)
-    await affectedAreaService.delete(deleting.id)
-    setDeleteLoading(false)
-    setDeleting(null)
-    refetch()
-  }
-
-  return (
-    <AdminLayout>
-      <div className="space-y-5">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-2xl font-bold text-[#172B3A]">Affected Areas</h1>
-            <p className="text-[#64748B] text-sm">{areas?.length || 0} records</p>
-          </div>
-          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditing(null); setShowForm(true) }}>Add Area</Button>
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <div className="relative flex-1 min-w-0">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search affected areas"
+            className="w-full min-h-[40px] rounded-[8px] border border-line bg-surface pl-9 pr-3 text-[13px] text-ink placeholder:text-muted focus:border-deep-blue focus:outline-none"
+          />
         </div>
-
-        <div className="flex gap-3 flex-wrap">
-          <select value={filterEvent} onChange={e => setFilterEvent(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none bg-white">
-            <option value="">All Events</option>
-            {(events || []).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-          </select>
-          <select value={filterHazard} onChange={e => setFilterHazard(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none bg-white">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by hazard"
+            value={hazardFilter}
+            onChange={(e) => {
+              setHazardFilter(e.target.value);
+              setPage(1);
+            }}
+            className="min-h-[40px] rounded-[8px] border border-line bg-surface px-3 text-[12px] font-semibold text-ink"
+          >
             <option value="">All Hazards</option>
-            {HAZARD_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            {HAZARD_TYPES.map((h) => (
+              <option key={h.value} value={h.value}>
+                {h.label}
+              </option>
+            ))}
           </select>
-          <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none bg-white">
-            <option value="">All Statuses</option>
-            {VERIFICATION_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          <select
+            aria-label="Filter by severity"
+            value={severityFilter}
+            onChange={(e) => {
+              setSeverityFilter(e.target.value);
+              setPage(1);
+            }}
+            className="min-h-[40px] rounded-[8px] border border-line bg-surface px-3 text-[12px] font-semibold text-ink"
+          >
+            <option value="">All Severities</option>
+            {SEVERITY.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
           </select>
         </div>
-
-        {loading ? <SectionLoader /> : error ? <ErrorState message={error} onRetry={refetch} /> : (
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Name</th>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Hazard</th>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Barangay</th>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Severity</th>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Status</th>
-                    <th className="text-left px-4 py-3 font-medium text-[#64748B]">Reported</th>
-                    <th className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {(areas || []).map(a => (
-                    <tr key={a.id} className="hover:bg-gray-50/50">
-                      <td className="px-4 py-3 font-medium text-[#172B3A]">{a.name}</td>
-                      <td className="px-4 py-3 text-[#64748B]">{formatLabel(a.hazard_type)}</td>
-                      <td className="px-4 py-3 text-[#64748B]">{a.barangay?.name || '—'}</td>
-                      <td className="px-4 py-3"><StatusBadge status={a.severity} colors={SEVERITY_COLORS} /></td>
-                      <td className="px-4 py-3"><StatusBadge status={a.verification_status} colors={VERIFICATION_COLORS} /></td>
-                      <td className="px-4 py-3 text-xs text-[#64748B]">{formatDateTime(a.reported_at)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => { setEditing(a); setShowForm(true) }} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><Pencil className="w-4 h-4" /></button>
-                          <button onClick={() => setDeleting(a)} className="p-1.5 rounded-lg hover:bg-red-50 text-red-500"><Trash2 className="w-4 h-4" /></button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {(!areas || areas.length === 0) && <EmptyState message="No affected areas recorded." />}
-            </div>
-          </div>
-        )}
       </div>
 
-      <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editing ? 'Edit Affected Area' : 'Add Affected Area'} size="xl">
-        <AreaForm area={editing} events={events || []} barangays={barangays || []} onSave={() => { setShowForm(false); refetch() }} onClose={() => setShowForm(false)} />
+      {loading ? (
+        <Skeleton className="h-64 w-full" />
+      ) : err ? (
+        <ErrorState message={err} onRetry={load} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="No affected areas recorded"
+          description="Add a reported hazard zone or clear your active filters."
+          action={
+            <Button onClick={openCreate} leftIcon={<Plus className="h-4 w-4" />}>
+              Add Area
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="card hidden overflow-x-auto md:block shadow-[var(--shadow-card)]">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-line bg-bg/70 text-[12px] font-semibold text-deep-blue">
+                  <th className="px-4 py-3">Area</th>
+                  <th className="px-4 py-3">Hazard</th>
+                  <th className="px-4 py-3">Severity</th>
+                  <th className="px-4 py-3">Verification</th>
+                  <th className="px-4 py-3">Date reported</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line text-[13px]">
+                {paged.map((a) => (
+                  <tr key={a.id} className="hover:bg-bg/40">
+                    <td className="px-4 py-3 font-semibold text-ink">
+                      <div>{a.name}</div>
+                      <div className="text-[11px] font-normal text-muted">{a.barangay?.name}</div>
+                    </td>
+                    <td className="px-4 py-3 text-muted">{labelOf(HAZARD_TYPES, a.hazard_type)}</td>
+                    <td className="px-4 py-3">
+                      <Badge tone={optionOf(SEVERITY, a.severity)?.tone}>{labelOf(SEVERITY, a.severity)}</Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone={optionOf(VERIFICATION, a.verification_status)?.tone}>
+                        {labelOf(VERIFICATION, a.verification_status)}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-muted">{formatDate(a.date_reported)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(a)} aria-label={`Edit ${a.name}`}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setDeleting(a)} aria-label={`Delete ${a.name}`}>
+                          <Trash2 className="h-3.5 w-3.5 text-emergency" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-col gap-3 md:hidden">
+            {paged.map((a) => (
+              <div key={a.id} className="card flex flex-col gap-2 p-4 shadow-[var(--shadow-card)]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={optionOf(SEVERITY, a.severity)?.tone}>{labelOf(SEVERITY, a.severity)}</Badge>
+                  <Badge tone={optionOf(VERIFICATION, a.verification_status)?.tone}>
+                    {labelOf(VERIFICATION, a.verification_status)}
+                  </Badge>
+                </div>
+                <h3 className="text-[15px] font-semibold text-ink">{a.name}</h3>
+                <p className="text-[12px] text-muted">
+                  {labelOf(HAZARD_TYPES, a.hazard_type)} · {a.barangay?.name} · {formatDate(a.date_reported)}
+                </p>
+                {a.description && <p className="text-[13px] text-ink">{a.description}</p>}
+                <div className="mt-1 flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => openEdit(a)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>
+                    Edit
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setDeleting(a)}>
+                    <Trash2 className="h-3.5 w-3.5 text-emergency" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <Pagination page={page} totalPages={totalPages} totalItems={filtered.length} onPageChange={setPage} />
+        </>
+      )}
+
+      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? 'Edit Affected Area' : 'Add Affected Area'} size="lg">
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <Field label="Area name" error={errors.name?.message} required>
+              <Input placeholder="e.g., Low-lying zone" hasError={Boolean(errors.name)} {...register('name')} />
+            </Field>
+            <Field label="Barangay" error={errors.barangay_id?.message} required>
+              <Select {...register('barangay_id')}>
+                {barangays.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Hazard type" error={errors.hazard_type?.message} required>
+              <Select {...register('hazard_type')}>
+                {HAZARD_TYPES.map((h) => (
+                  <option key={h.value} value={h.value}>
+                    {h.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Severity" error={errors.severity?.message} required>
+              <Select {...register('severity')}>
+                {SEVERITY.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Verification status" error={errors.verification_status?.message} required>
+              <Select {...register('verification_status')}>
+                {VERIFICATION.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Date reported" error={errors.date_reported?.message} required>
+              <Input type="date" {...register('date_reported')} />
+            </Field>
+            <Field label="Associated disaster event" className="sm:col-span-2">
+              <Select {...register('event_id')}>
+                <option value="">None</option>
+                {events.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <Field label="Description">
+            <Textarea placeholder="Describe hazard conditions and safety notes" {...register('description')} />
+          </Field>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Latitude" error={errors.latitude?.message} required>
+              <Input type="number" step="any" {...register('latitude')} />
+            </Field>
+            <Field label="Longitude" error={errors.longitude?.message} required>
+              <Input type="number" step="any" {...register('longitude')} />
+            </Field>
+          </div>
+
+          <LocationPickerMap
+            latitude={Number.isFinite(Number(lat)) ? Number(lat) : MATI_CENTER[0]}
+            longitude={Number.isFinite(Number(lng)) ? Number(lng) : MATI_CENTER[1]}
+            onChange={(nextLat, nextLng) => {
+              setValue('latitude', nextLat, { shouldValidate: true });
+              setValue('longitude', nextLng, { shouldValidate: true });
+            }}
+          />
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+            <input type="checkbox" className="h-4 w-4 rounded accent-navy" {...register('is_sample')} />
+            <span>Mark as sample / illustrative data</span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setFormOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={isSubmitting}>
+              Save changes
+            </Button>
+          </div>
+        </form>
       </Modal>
 
-      <ConfirmDialog isOpen={!!deleting} onClose={() => setDeleting(null)} onConfirm={handleDelete} loading={deleteLoading} title="Delete Affected Area" message={`Delete "${deleting?.name}"?`} />
-    </AdminLayout>
-  )
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        onConfirm={confirmDelete}
+        loading={deleteBusy}
+        title="Delete affected area?"
+        description={`Permanently remove "${deleting?.name}" from Affected Areas?`}
+      />
+    </div>
+  );
 }

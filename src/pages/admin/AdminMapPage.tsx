@@ -1,18 +1,15 @@
-import { AdminLayout } from '../../components/layout/AdminLayout'
-import MapPage from '../public/MapPage'
+import { PageHeader } from '../../components/common/Common';
+import { MapWorkspace } from '../../components/maps/MapWorkspace';
 
-export default function AdminMapPage() {
+export function AdminMapPage() {
   return (
-    <AdminLayout>
-      <div className="space-y-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#172B3A]">Interactive Map</h1>
-          <p className="text-[#64748B] text-sm">Live view of Mati City disaster map</p>
-        </div>
-        <div style={{ height: 'calc(100vh - 200px)' }}>
-          <MapPage />
-        </div>
-      </div>
-    </AdminLayout>
-  )
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        eyebrow="MATI CITY / RESPONSE OPERATIONS"
+        title="Disaster Map"
+        subtitle="Inspect evacuation centers, affected areas, food and water locations, relief resources, and community reports."
+      />
+      <MapWorkspace mode="admin" />
+    </div>
+  );
 }

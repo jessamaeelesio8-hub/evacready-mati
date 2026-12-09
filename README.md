@@ -1,176 +1,84 @@
 # EvacReady Mati
 
-**A Web-Based Disaster Response, Evacuation Center, Affected Area, and Essential Supplies Mapping System for Mati City, Davao Oriental**
+**Be Prepared. Stay Safe. Stay Informed.**
 
-Academic Final Project — Web Development & Database Management
+EvacReady Mati is a responsive disaster preparedness, evacuation center monitoring, affected-area reporting, and essential-resource locator platform designed specifically for **Mati City, Davao Oriental, Philippines**.
+
+> **Disclaimer:** EvacReady Mati is an information platform and does not replace official emergency services or announcements from authorized government agencies. Seed records in `supabase/seed.sql` are clearly labeled sample data (`is_sample = true`) for development and demonstration.
 
 ---
 
-## Overview
+## Features & Roles
 
-EvacReady Mati is a disaster preparedness and community information platform for residents of Mati City, Davao Oriental, Philippines. It provides an interactive map showing evacuation centers, hazard-affected areas, food stores, and water stations.
+The application implements **exactly two roles**:
 
-**Two user roles:** Admin and Standard User.
+1. **Admin (`admin`)**
+   - Live database-driven Response Dashboard (KPIs, interactive map, resource availability chart, hazard breakdown chart, recent reports & activity)
+   - Full Interactive Disaster Map with layer toggles, search, barangay filter, and map/list view
+   - CRUD management for Evacuation Centers (with occupancy ≤ capacity validation), Food & Water Locations (with product availability), Affected Areas (with severity & verification), Disaster Events, Relief Resources (supply catalog, center inventory, trigger-backed stock transactions), Community Reports verification workflow, Emergency Announcements, and automatic Activity Logs
+2. **Standard User (`standard_user`)**
+   - Community Preparedness Home with urgent alerts, map preview, and quick actions
+   - Interactive Disaster Map with responsive desktop side panel and mobile bottom sheet
+   - Evacuation Center discovery, Food & Water locator, Affected Areas browser
+   - Community Incident Reporting with interactive map coordinate picker and private image upload (JPG/PNG/WebP ≤ 5 MB)
+   - My Reports tracker (own reports only, enforced by RLS) with status history
+   - Published Emergency Announcements feed & Profile management
+
+Public registration always creates `standard_user` accounts. Admin accounts must be provisioned securely in Supabase.
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, Vite, TypeScript |
-| Styling | Tailwind CSS v4 |
-| Routing | React Router v7 |
-| Forms | React Hook Form + Zod |
-| Map | Leaflet + React Leaflet + OpenStreetMap |
-| Charts | Recharts |
-| Backend | Supabase (PostgreSQL + Auth + Storage) |
-| Deployment | Vercel |
+- **Frontend:** React 18, Vite 6, TypeScript, Tailwind CSS v4, React Router v6, Lucide React, React Hook Form + Zod, Recharts, Leaflet + React Leaflet (OpenStreetMap)
+- **Backend & Database:** Supabase (PostgreSQL, Auth, Storage, Row Level Security, SQL Triggers, Views, RPC Functions)
+- **PWA & Hosting:** Web App Manifest, Service Worker with honest offline/stale-data indicators, Vercel SPA configuration
 
 ---
 
-## Setup Instructions
+## Local Setup
 
-### 1. Clone and install
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
 
-```bash
-git clone <your-repo-url>
-cd evacready-mati
-npm install
-```
+2. **Configure Supabase environment variables**
+   Copy `.env.example` to `.env.local` and fill in your Supabase project URL and **anon** public key (never put the `service_role` key in frontend env vars):
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-anon-public-key
+   ```
 
-### 2. Configure environment variables
+3. **Run database migrations and seed data**
+   In the Supabase SQL Editor (or via Supabase CLI), run in order:
+   1. `supabase/migrations/0001_schema.sql`
+   2. `supabase/migrations/0002_functions_triggers_views.sql`
+   3. `supabase/migrations/0003_rls_policies.sql`
+   4. `supabase/seed.sql` (optional sample data for development/demo)
 
-```bash
-cp .env.example .env
-```
+4. **Provision an Admin account**
+   Register an account normally via `/register` (or create one in Supabase Auth), then promote it in the Supabase SQL Editor:
+   ```sql
+   update public.profiles set role = 'admin' where email = 'admin@example.com';
+   ```
 
-Edit `.env` and fill in your Supabase credentials:
-
-```
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
-```
-
-**Never commit `.env` to Git.**
-
-### 3. Set up the Supabase database
-
-In your Supabase project SQL Editor, run these files **in order**:
-
-1. `supabase/schema.sql` — Creates all 15 tables with constraints
-2. `supabase/functions.sql` — Creates triggers and functions
-3. `supabase/policies.sql` — Enables RLS and creates all policies
-4. `supabase/views.sql` — Creates dashboard views
-5. `supabase/seed.sql` — Inserts barangay list and demo data
-
-### 4. Create the first Admin account
-
-Standard registration always creates a `user` role. To create an Admin:
-
-1. Register normally through the app to create an account.
-2. Go to **Supabase Dashboard → Table Editor → profiles**.
-3. Find your user row and change `role` from `user` to `admin`.
-
-> **Security note:** Never expose the Supabase service-role key in frontend code. Role changes must be done through the Supabase dashboard or a trusted server-side process.
-
-### 5. Configure Supabase Auth URLs
-
-In **Supabase Dashboard → Authentication → URL Configuration**:
-
-- **Site URL:** `http://localhost:5173` (development) or your Vercel URL (production)
-- **Redirect URLs:** Add both `http://localhost:5173/**` and `https://your-app.vercel.app/**`
-
-### 6. Run development server
-
-```bash
-npm run dev
-```
+5. **Run the development server**
+   ```bash
+   npm run dev
+   ```
 
 ---
 
-## Deployment to Vercel
+## Vercel Deployment
 
-1. Push to GitHub.
-2. Import the repository in Vercel.
-3. Add environment variables in **Vercel → Project Settings → Environment Variables**:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-4. Deploy. The `vercel.json` handles SPA routing automatically.
-5. Update Supabase Auth redirect URLs to include your Vercel production URL.
+1. Push this repository to GitHub.
+2. Import the repository into Vercel (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`).
+3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel Project Settings → Environment Variables.
+4. `vercel.json` is preconfigured with SPA rewrites so all React Router paths resolve properly.
 
 ---
 
-## Project Structure
+## Documentation
 
-```
-src/
-  components/
-    common/       # Badge, Button, FormFields, Loader, Modal, States
-    layout/       # AdminLayout, UserLayout
-    map/          # DisasterMap (Leaflet)
-  hooks/          # useAuth, useData
-  pages/
-    admin/        # Dashboard, Centers, Stores, Events, Areas, Inventory, Reports, Announcements, Barangays, Users, Logs
-    auth/         # Login, Register, ForgotPassword
-    public/       # LandingPage, MapPage
-    user/         # Dashboard, Map, MyReports, Announcements, Profile
-  routes/         # ProtectedRoute, PublicOnlyRoute
-  services/       # supabase.ts, authService.ts, dataService.ts
-  types/          # TypeScript interfaces
-  utils/          # constants, color maps, formatters
-  validation/     # Zod schemas
-
-supabase/
-  schema.sql      # All 15 tables
-  functions.sql   # Triggers and functions
-  policies.sql    # RLS policies
-  views.sql       # Dashboard views
-  seed.sql        # Barangay list + demo data
-```
-
----
-
-## Database Tables
-
-1. `profiles` — User accounts linked to auth.users
-2. `barangays` — Mati City barangay directory
-3. `evacuation_centers` — Center locations and capacity
-4. `supply_items` — Relief supply catalog
-5. `center_inventory` — M:N junction: centers ↔ supplies
-6. `inventory_transactions` — Stock in/out records
-7. `stores` — Food stores and water stations
-8. `store_products` — M:N junction: stores ↔ supplies
-9. `disaster_events` — Typhoon/flood/landslide events
-10. `affected_areas` — Hazard locations per event
-11. `community_reports` — Resident-submitted reports
-12. `report_status_history` — Report audit trail
-13. `announcements` — Emergency notices
-14. `center_updates` — Center change log
-15. `activity_logs` — Admin activity audit
-
----
-
-## Security
-
-- Row Level Security enabled on all tables
-- Standard Users cannot access admin routes (enforced by RLS + frontend guards)
-- Users cannot change their own role
-- No service-role key in frontend code
-- All secrets in environment variables only
-
----
-
-## Important Disclaimer
-
-EvacReady Mati is a community information platform. In case of immediate danger, always follow official emergency instructions and contact verified emergency services. Information shown may not reflect real-time conditions.
-
----
-
-## AI Disclosure
-
-This project was developed with AI assistance (Amazon Q Developer) for code scaffolding, boilerplate generation, SQL schema design, and debugging. All architecture decisions, data accuracy, and academic documentation remain the responsibility of the student.
-
----
-
-*Mati City, Davao Oriental, Philippines — Academic Project*
+- [Database ERD, Data Dictionary, Normalization (UNF → 3NF), RLS & SQL Objects](docs/DATABASE_DOCUMENTATION.md)
