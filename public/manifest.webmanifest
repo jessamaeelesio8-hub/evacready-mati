@@ -1,0 +1,17 @@
+{
+  "name": "EvacReady Mati",
+  "short_name": "EvacReady",
+  "description": "Disaster preparedness and emergency resource mapping platform for Mati City, Davao Oriental.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f8fa",
+  "theme_color": "#123047",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
